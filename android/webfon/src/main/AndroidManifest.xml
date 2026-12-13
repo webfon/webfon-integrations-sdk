@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Calls: the microphone and the camera, and the sound's way out. The camera for the chat's photos and videos too. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <!-- An agent's call ringing. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- CallService, in an app that declares FOREGROUND_SERVICE_MICROPHONE. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+
+    <!-- Google Play hides an app that asks for either from the devices without one, unless it says they are optional. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+
+    <application>
+        <!-- Exported: the visitor's browser sends a social login back to it. webfonScheme is the app's manifestPlaceholder,
+             webfon-<provider ID>, the only address the API answers at. -->
+        <activity
+            android:name=".HelperActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/WebfonWindow">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="${webfonScheme}"/>
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            tools:ignore="ForegroundServicePermission"/>
+
+        <provider
+            android:name=".Files"
+            android:authorities="${applicationId}.webfon"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/webfon_files"/>
+        </provider>
+    </application>
+</manifest>
