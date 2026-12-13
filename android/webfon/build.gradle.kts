@@ -32,10 +32,16 @@ kotlin {
     coreLibrariesVersion = "2.0.21"   // the app gets this one with the library: a newer one would not compile there
 }
 
-// `io.webfon:sdk`, into the Maven repository at -PmavenRepo, as -Pversion (mobile.yml).
+// `io.webfon:sdk`, into the Maven repository at -PmavenRepo, as -Pversion (release.yml).
 publishing {
     publications.register<MavenPublication>("release") {
         artifactId = "sdk"
+        pom.licenses {
+            license {
+                name = "MIT"
+                url = "https://opensource.org/license/mit"
+            }
+        }
         afterEvaluate { from(components["release"]) }
     }
     repositories.maven(providers.gradleProperty("mavenRepo").orElse("build/maven"))

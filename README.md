@@ -3,13 +3,13 @@
 Webfon's live chat and calls in your app: the widget opens in a web view over your screens, and an agent can call
 a visitor who is using the app. iOS and Android; React Native follows.
 
-This repository is a mirror of Webfon's own source: issues and pull requests are closed here.
+Issues and pull requests are closed here. How the SDKs are built, tested and released: [AGENTS.md](AGENTS.md).
 
 ## iOS
 
 iOS 15 or later, Swift Package Manager, no dependencies.
 
-1. In Xcode, **File › Add Package Dependencies…**, enter `https://github.com/webfon/webfon-integrations-sdk` and add the
+1. In Xcode, **File › Add Package Dependencies…**, enter `https://github.com/webfon/webfon-mobile-sdk` and add the
    `Webfon` library to your app target.
 2. In your app's Info.plist, add `NSMicrophoneUsageDescription` and `NSCameraUsageDescription` (calls, and photos
    and videos in the chat). Without both, the chat offers documents alone. Add two `UIBackgroundModes` too: `audio`
@@ -62,14 +62,14 @@ bottom of your app; answering it opens the widget on the call. The connection cl
 Android 10 or later, Kotlin. Your app's `minSdk` can be 24 or higher: on Android 7 to 9 the widget may not open, and your
 app runs on.
 
-1. Add Webfon's repository and the library, in its [latest version](https://github.com/webfon/webfon-integrations-sdk/tags).
+1. Add Webfon's repository and the library, in its [latest version](https://github.com/webfon/webfon-mobile-sdk/tags).
    `webfonScheme` is where a social login comes back to:
 
 ```kotlin
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        maven("https://webfon.github.io/webfon-integrations-sdk")
+        maven("https://webfon.github.io/webfon-mobile-sdk")
     }
 }
 
