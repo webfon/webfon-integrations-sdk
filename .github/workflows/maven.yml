@@ -1,0 +1,29 @@
+# The public mirror's own workflow (webfon/webfon-integrations-sdk, .github/workflows/maven.yml; webfon-integrations' mobile.yml
+# copies it there): serves the mirror's `maven` branch, the Android SDK's Maven repository, on GitHub Pages. Here, as GitHub builds
+# no page for a deploy key's push. On `main`, which every release pushes with `maven`: Pages takes deployments from it alone.
+name: Maven
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: maven
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .
+      - uses: actions/deploy-pages@v5
