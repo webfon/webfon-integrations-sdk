@@ -14,7 +14,7 @@ Webfon's SDKs for iOS, Android and React Native apps, one repository, public (MI
 **Everything here is public the moment it is pushed**, commit messages and unfinished work included: no secret, customer name or private address.
 
 - **The iOS and the Android SDK behave alike**: a change to one is a change to the other, in the same commit. React Native's package takes both as they are: only a change to their public API or their dependencies is one there too.
-- **The other side** (the web page the SDKs open and its messages, the API, the socket) is in Webfon's private repository, webfon-app: its client's `AGENTS.md`, Mobile SDK page, and the decisions in `docs/analysis/mobile-sdk.md`. Apps update late, so a change there must keep every published version working.
+- **The other side** (the web page the SDKs open and its messages, the API, the socket) is in Webfon's private repository, webfon-app: its client's `AGENTS.md`, Mobile SDK page. Apps update late, so a change there must keep every published version working.
 - **A change to the public API or to what an app sets up** changes `README.md` and `react-native/README.md` here and docs.webfon.io's `integrations/ios`, `integrations/android` and `integrations/react-native` (webfon-app, `frontend/docs`).
 
 ## Release
@@ -27,7 +27,7 @@ Webfon's SDKs for iOS, Android and React Native apps, one repository, public (MI
 
 The run stops before publishing when the version is out already or a test fails; React Native's are the builds of two apps with the package in them, the sample one (Expo, CocoaPods) and a new one without Expo (Swift Package Manager). Then one push (`--atomic`) adds the Android package to the `maven` branch and tags the commit, which Swift Package Manager reads; npm gets the React Native package, and GitHub Pages serves the branch. A failed run is started again with **Re-run failed jobs**.
 
-- **The repository is never renamed, moved or made private, and `maven` only grows**: apps hold both addresses and their version. GitHub redirects a renamed repository's address, but not its Pages address.
+- **The repository is never renamed, moved or made private, and `maven` only grows**: apps hold both addresses and their version. GitHub redirects a renamed repository's address, but not its Pages address. Two rulesets (**Settings › Rulesets**) hold it: `maven` takes new commits alone, a tag is never moved, and neither can be deleted, by anyone.
 - A published version never changes: a bad release is fixed forward with a higher one.
 - **Android apps take every release with their next build** (`latest.release`), a MAJOR one too, which stops that build until the app's code is changed.
 - Swift Package Manager clones the `maven` branch too, some 220 KB a version.
