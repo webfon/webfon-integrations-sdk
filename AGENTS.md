@@ -19,17 +19,17 @@ Webfon's SDKs for iOS, Android and React Native apps, one repository, public (MI
 
 ## Release
 
-`main` holds the source and publishes nothing by itself. The three have one version, `MAJOR.MINOR.PATCH`: PATCH a fix, MINOR something new, MAJOR when apps must change their code. The tag `X.Y.Z` (no `v`) is the version; no file holds it but `README.md`, in the Android setup.
+`main` holds the source and publishes nothing by itself. The three have one version, `MAJOR.MINOR.PATCH`: PATCH a fix, MINOR something new, MAJOR when apps must change their code. The tag `X.Y.Z` (no `v`) is the version; no file holds it and no setup page names it, as an app takes the newest: Xcode and npm find it, Android's line says `latest.release`.
 
-1. Run the tests (below), and name the new version in `README.md` (`io.webfon:sdk:X.Y.Z`). Push to `main`.
-2. **Actions › Release › Run workflow**, on `main`, with the same version.
-3. Check the run, then the version in `https://webfon.github.io/webfon-mobile-sdk/io/webfon/sdk/maven-metadata.xml` and on npmjs.com.
-4. Name the version in docs.webfon.io's Android setup (webfon-app, `frontend/docs/.vitepress/theme/android/build.gradle.kts`).
+1. Run the tests (below) and push to `main`.
+2. **Actions › Release › Run workflow**, on `main`, with the new version.
+3. Check the run, then the version in `https://webfon.github.io/webfon-mobile-sdk/io/webfon/sdk/maven-metadata.xml` and, some minutes later, on npmjs.com.
 
-The run stops before publishing when the version is out already, when `README.md` names another, or when a test fails; React Native's are the builds of two apps with the package in them, the sample one (Expo, CocoaPods) and a new one without Expo (Swift Package Manager). Then one push (`--atomic`) adds the Android package to the `maven` branch and tags the commit, which Swift Package Manager reads; npm gets the React Native package, and GitHub Pages serves the branch. A failed run is started again with **Re-run failed jobs**.
+The run stops before publishing when the version is out already or a test fails; React Native's are the builds of two apps with the package in them, the sample one (Expo, CocoaPods) and a new one without Expo (Swift Package Manager). Then one push (`--atomic`) adds the Android package to the `maven` branch and tags the commit, which Swift Package Manager reads; npm gets the React Native package, and GitHub Pages serves the branch. A failed run is started again with **Re-run failed jobs**.
 
 - **The repository is never renamed, moved or made private, and `maven` only grows**: apps hold both addresses and their version. GitHub redirects a renamed repository's address, but not its Pages address.
 - A published version never changes: a bad release is fixed forward with a higher one.
+- **Android apps take every release with their next build** (`latest.release`), a MAJOR one too, which stops that build until the app's code is changed.
 - Swift Package Manager clones the `maven` branch too, some 220 KB a version.
 - Not Maven Central: paid for an SDK of a commercial service since 2026-10-01. Not GitHub Packages: it asks a token even for a public package.
 - `maven`'s `index.html` sends a browser that opens the Maven address to this repository.

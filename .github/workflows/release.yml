@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: New version (MAJOR.MINOR.PATCH), the one README.md names
+        description: New version (MAJOR.MINOR.PATCH)
         required: true
 
 permissions:
@@ -31,7 +31,6 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::A release leaves from main alone"; exit 1; }
           echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::$VERSION is not MAJOR.MINOR.PATCH"; exit 1; }
           [ -z "$(git tag -l "$VERSION")" ] || { echo "::error::$VERSION is published already"; exit 1; }
-          grep -Fq "io.webfon:sdk:$VERSION\"" README.md || { echo "::error::README.md names another version"; exit 1; }
       - name: Test
         run: |
           iphone=$(xcrun simctl list devices available | grep -m1 iPhone | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')

@@ -63,7 +63,8 @@ bottom of your app; answering it opens the widget on the call. The connection cl
 Android 10 or later, Kotlin. Your app's `minSdk` can be 24 or higher: on Android 7 to 9 the widget may not open, and your
 app runs on.
 
-1. Add Webfon's repository and the library, in its [latest version](https://github.com/webfon/webfon-mobile-sdk/tags).
+1. Add Webfon's repository and the library. `latest.release` is its newest version, and a later one comes with your next
+   builds; to stay on one version, write its [number](https://github.com/webfon/webfon-mobile-sdk/tags) instead.
    `webfonScheme` is where a social login comes back to:
 
 ```kotlin
@@ -82,7 +83,7 @@ android {
 }
 
 dependencies {
-    implementation("io.webfon:sdk:1.1.0")
+    implementation("io.webfon:sdk:latest.release")
 }
 ```
 
