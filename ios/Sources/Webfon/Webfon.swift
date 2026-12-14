@@ -23,25 +23,38 @@ public enum Webfon {
             stored = Keychain.read(storedAccount).map { String(decoding: $0, as: UTF8.self) }
             hostToken = nil
             socketCache = nil
+            known = false
         }
         self.getToken = getToken
+        turn += 1
+        let asked = turn
         if !wired { wire() }
         Task {
             let before = stored ?? hostToken
             if let getToken {
                 // A throw (the app's backend or the network failed) is no sign-out: the token held stays.
-                do { setHost(try await getToken(Identity.jkt)) } catch {}
+                do {
+                    let token = try await getToken(Identity.jkt)
+                    if asked == turn {
+                        setHost(token)
+                        known = true
+                    }
+                } catch {}
             } else {
                 setHost(nil)
+                known = true
             }
             if (stored ?? hostToken) != before { reconnect() }
             await resume()
         }
     }
 
-    /// The screen the visitor is on, for the agents' Engage list: its title and, when it has one, its https address.
+    /// The screen the visitor is on, for the agents' Engage list: its title and, when it has one, its https address. The same
+    /// screen again is no new one.
     public static func setScreen(title: String, url: URL? = nil) {
-        screen = (title, url?.absoluteString ?? "", Date())
+        let address = url?.absoluteString ?? ""
+        guard (title, address) != (screen.title, screen.url) else { return }
+        screen = (title, address, Date())
         pageLoad = true
         visit()
     }
@@ -55,10 +68,11 @@ public enum Webfon {
 
     /// Signs the member out: the widget's sign-in and the custom login's token are dropped, the visitor stays.
     public static func logout() {
+        turn += 1
         setStored(nil)
         setHost(nil)
         reconnect()
-        widget?.post(["type": "logout"])
+        (widget ?? returning)?.post(["type": "logout"])
     }
 
     /// The widget's events (open, close, login, logout, conversation_started, call_answered, call_ended, message,
@@ -79,6 +93,10 @@ public enum Webfon {
     /// `getToken`'s token, in memory: asked again at every start and when due for renewal.
     private static var hostToken: String?
     private static var renewAt: Date?
+    /// Counts each `start` and `logout`: what a `getToken` asked before the last one answers is the user's before.
+    private static var turn = 0
+    /// `getToken` answered since the app's launch: before, its signed-in user would read as a visitor.
+    private static var known = false
     private static var socketUri = ""
     private static var socketCache: (token: String, member: String?)?
     private static let socket = Socket()
@@ -89,12 +107,15 @@ public enum Webfon {
     private(set) static var minimized: WidgetViewController?
     /// The next widget's web view, its page loaded and waiting (prepare).
     private static var prepared: WidgetViewController?
+    /// The widget of a chat that was live when the app was closed, until the server says the chat goes on (bringBack).
+    private(set) static var returning: WidgetViewController?
     private static var ringCard: RingCard?
     /// The call the widget was opened for: it closes with that call.
     private static var callOpened: String?
 
     private static var storedAccount: String { "member-\(pid)" }
     private static var contactKey: String { "webfon.contact.\(pid)" }
+    private static var chatKey: String { "webfon.chat.\(pid)" }
 
     private static func wire() {
         wired = true
@@ -108,6 +129,7 @@ public enum Webfon {
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 disconnect()
+                dropReturning()
                 stopRinging()   // a minimized widget's too, until the app is back
             }
         }
@@ -141,6 +163,7 @@ public enum Webfon {
         } else {
             disconnect()
         }
+        bringBack()
     }
 
     /// No socket: no ring and no page kept ready either. A minimized widget's ring is its page's, not this socket's.
@@ -164,13 +187,16 @@ public enum Webfon {
         if let token = stored, !usable(token) { setStored(nil) }
         if stored == nil, let at = renewAt, Date() >= at, let getToken {
             renewAt = nil
+            let asked = turn
             do {
                 let token = try await getToken(Identity.jkt)
-                setHost(token)
-                if token == nil { reconnect() }   // signed out there: back to a visitor; a renewed token keeps the socket
+                if asked == turn {
+                    setHost(token)
+                    if token == nil { reconnect() }   // signed out there: back to a visitor; a renewed token keeps the socket
+                }
             } catch {
                 // As authStore.js renew(): a throw is no sign-out, the token stays and the next ping asks again.
-                if renewAt == nil { renewAt = at }
+                if asked == turn, renewAt == nil { renewAt = at }
             }
         }
         return stored ?? hostToken
@@ -354,7 +380,6 @@ public enum Webfon {
         if name == "close" { return widget?.live == true ? minimize() : closeWidget() }   // they tell the handler, whatever closed the widget
         if name == "open" { widget?.show() }
         eventHandler?(name, payload)
-        if name == "message" { minimized?.launcher?.count += 1 }
         if name == "call_ended", callOpened != nil, payload?["call_id"] as? String == callOpened { callOver() }
     }
 
@@ -366,16 +391,49 @@ public enum Webfon {
     }
 
     private static func minimize() {
-        guard let widget, let window = widget.view.window else { return }
+        guard let widget, let window = appWindow else { return }
         eventHandler?("close", nil)
         widget.opened = false
         minimized = widget
         widget.minimize(over: window) { present(ring: nil) }
     }
 
+    /// A widget's `state`: whether a chat is live is kept for the app's next launch.
+    static func told(by page: WidgetViewController) {
+        UserDefaults.standard.set(page.chat, forKey: chatKey)
+        if minimized === page { return stateChanged() }
+        guard returning === page else { return }
+        if !page.chat {   // it ended meanwhile
+            dropReturning()
+            prepare()
+        } else if page.ongoing, let window = appWindow {
+            returning = nil
+            widget = page
+            minimized = page
+            page.goOn(over: window) { present(ring: nil) }
+            stateChanged()
+        }
+    }
+
+    /// A chat was live when the app was closed: its page loads again and goes on behind the launcher, as a site's widget does in
+    /// a new tab. Dropped in the background and when the visitor opens the widget meanwhile, whose own page resumes the chat.
+    private static func bringBack() {
+        guard known, widget == nil, returning == nil, UserDefaults.standard.bool(forKey: chatKey), let window = appWindow else { return }
+        returning = prepared ?? controller()
+        prepared = nil
+        returning?.run(in: window)
+        returning?.start(ring: nil, resume: true)
+    }
+
+    static func dropReturning() {
+        returning?.webView.removeFromSuperview()
+        returning = nil
+    }
+
     /// The minimized widget's call and chat: an agent's call rings on the native card, and once nothing is live it closes.
     static func stateChanged() {
-        guard let minimized, let launcher = minimized.launcher, minimized.presentingViewController == nil else { return }   // still shrinking: told again after
+        guard let minimized, let launcher = minimized.launcher, minimized.view.window == nil else { return }   // still shrinking: told again after
+        launcher.count = minimized.unread
         if let call = minimized.ringing, let id = call["call_id"] as? String { ring(id, call) } else { stopRinging() }
         launcher.isHidden = ringCard != nil
         if !minimized.live, minimized.ringing == nil { closeWidget() }
@@ -385,7 +443,7 @@ public enum Webfon {
     /// the widget at once. No widget runs in it. Dropped in the background and on a memory warning, made again on the
     /// next connection or when the widget closes.
     private static func prepare() {
-        guard socket.connected, widget == nil, prepared == nil, let window = keyWindow else { return }
+        guard socket.connected, widget == nil, returning == nil, prepared == nil, let window = appWindow else { return }
         prepared = controller()
         prepared?.wait(in: window)
     }
@@ -395,8 +453,11 @@ public enum Webfon {
         prepared = nil
     }
 
-    private static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+    /// The app's own window: the key one, or the one the widget's is over.
+    private static var appWindow: UIWindow? {
+        let key = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+        if let widget = key as? WidgetWindow { return widget.app }
+        return key
     }
 
     private static func controller() -> WidgetViewController? {
@@ -406,7 +467,7 @@ public enum Webfon {
     private static func ring(_ id: String, _ call: [String: Any]) {
         if let ringCard, ringCard.callId == id { return ringCard.last(call) }   // the socket reconnected mid-ring
         stopRinging()
-        guard let window = keyWindow, let scene = window.windowScene else { return }
+        guard let window = appWindow, let scene = window.windowScene else { return }
         ringCard = RingCard(callId: id, call: call, over: window, scene: scene, onDecline: {
             if let minimized { minimized.post(["type": "decline"]) } else { socket.send(["action": "reject_call", "data": ["call_id": id]]) }
             stopRinging()
@@ -423,26 +484,25 @@ public enum Webfon {
     /// the call goes on ringing in the widget.
     private static func present(ring: [String: Any]?) {
         stopRinging()
-        guard widget == nil || minimized != nil else { return }
-        var top = keyWindow?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        guard let top else { return }
+        guard widget == nil || minimized != nil, let window = appWindow else { return }
         if let ring { callOpened = ring["call_id"] as? String }
         if let controller = minimized {
             minimized = nil
-            return controller.restore(ring: ring, from: top)
+            return controller.restore(ring: ring, over: window)
         }
+        dropReturning()
         guard let controller = prepared ?? controller() else { return }
         prepared = nil
         widget = controller
         controller.start(ring: ring)
-        top.present(controller, animated: false)
+        WidgetWindow.show(controller, over: window)
     }
 
     static func closeWidget() {
         if widget?.opened == true { eventHandler?("close", nil) }
         if minimized != nil { stopRinging() }
         widget?.close { prepare() }
+        dropReturning()
         minimized = nil
         widget = nil
         callOpened = nil

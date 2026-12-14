@@ -95,6 +95,14 @@ internal class Widget : Guest {
     var live = false
         private set
     private var call = false
+
+    /** A chat alone, also one the page only remembers; `ongoing`: the server says it goes on. */
+    var chat = false
+        private set
+    var ongoing = false
+        private set
+    var unread = 0
+        private set
     val ringing: JSONObject? get() {
         val left = 30 - (SystemClock.elapsedRealtime() - toldAt) / 1000.0
         return if (left > 0) told?.put("ring_timeout", left) else null
@@ -123,6 +131,9 @@ internal class Widget : Guest {
 
     /** The agent's call the visitor answered on the ring card: the widget opens on its call screen, answering it. */
     private var ring: JSONObject? = null
+
+    /** The widget opens nothing: it brings a live chat back (Webfon.bringBack). */
+    private var resume = false
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun webView() = WebView(context).apply {
@@ -328,12 +339,11 @@ internal class Widget : Guest {
         calm()
         val area = Area.of(root)
         val icon = icon ?: draw(Launcher.spot(area, position), 1f)
+        icon.count = unread
         turn(icon, 0f)
         zoom(false) {
             slide(icon, Launcher.rest(area, position)) {
-                stage.removeView(web)
-                web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                launcher = Launcher(web, position, color, icon.count, onTap)
+                launch(onTap)
                 handover = scope.launch {
                     delay(100)   // the launcher is drawn by now, where the icon is
                     Screens.remove(this@Widget)
@@ -344,6 +354,19 @@ internal class Widget : Guest {
                 Webfon.stateChanged()   // what changed meanwhile
             }
         }
+    }
+
+    private fun launch(onTap: () -> Unit) {
+        stage.removeView(web)
+        web.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        launcher = Launcher(web, position, color, unread, onTap)
+    }
+
+    /** A page brought back (Webfon.bringBack), its chat going on: behind the launcher, as if the visitor had closed the widget just now. */
+    fun goOn(onTap: () -> Unit) {
+        web.alpha = 1f
+        scale(0f)
+        launch(onTap)
     }
 
     /** Opens it again, from its launcher; `ring`: answering the call the visitor took on the ring card. */
@@ -374,11 +397,6 @@ internal class Widget : Guest {
         }
     }
 
-    /** Messages that came since the widget was closed, on its launcher. */
-    fun count() {
-        launcher?.let { it.count++ } ?: icon?.let { it.count++ }
-    }
-
     private fun draw(center: PointF, open: Float) = Icon(Screens.context, color).also {
         icon = it
         it.open = open
@@ -404,9 +422,10 @@ internal class Widget : Guest {
     // Page
 
     /** The widget starts, on the call `ring` if one was answered: at once on a page that asked, else when it does. */
-    fun start(ring: JSONObject?) {
+    fun start(ring: JSONObject?, resume: Boolean = false) {
         held = false
         this.ring = ring
+        this.resume = resume
         heldInit?.let(::answerInit)
         heldInit = null
     }
@@ -415,8 +434,9 @@ internal class Widget : Guest {
         scope.launch {
             val jwk = withContext(Dispatchers.IO) { Identity.jwk }
             val result = JSONObject().put("app", "android").put("jwk", JSONObject(jwk)).put("webviewMediaUpload", true)
-                .put("webviewScreenShare", false).put("ring", ring)
+                .put("webviewScreenShare", false).put("ring", ring).put("resume", resume)
             ring = null   // once: a reload opens the home page
+            resume = false
             post(JSONObject().put("id", id).put("result", result))
         }
     }
@@ -436,12 +456,16 @@ internal class Widget : Guest {
             "state" -> {
                 live = body.optBoolean("live")
                 call = body.optBoolean("call")
-                told = body.optJSONObject("ring")
-                toldAt = SystemClock.elapsedRealtime()
+                chat = body.optBoolean("chat")
+                ongoing = body.optBoolean("open")
+                unread = body.optInt("unread")
+                val ring = body.optJSONObject("ring")
+                if (ring?.text("call_id") != told?.text("call_id")) toldAt = SystemClock.elapsedRealtime()
+                told = ring
                 position = body.text("position") ?: ""
                 color = color(body.text("color") ?: "")
                 CallService.update(call)
-                if (Webfon.minimized === this) Webfon.stateChanged()
+                Webfon.told(this)
             }
             "theme" -> {
                 dark = body.optBoolean("dark")
@@ -503,6 +527,7 @@ internal class Widget : Guest {
         @RequiresApi(26)   // older Androids have no process of its own for the page
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             if (held) Webfon.discardPrepared()
+            else if (Webfon.returning === this@Widget) Webfon.dropReturning()
             else if (Webfon.minimized === this@Widget) Webfon.closeWidget()
             else if (view === web && !closing) reload {
                 destroy()
@@ -514,8 +539,10 @@ internal class Widget : Guest {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            // A page that never came: the next open loads its own.
-            if (request.isForMainFrame && held) scope.launch(Dispatchers.Main) { Webfon.discardPrepared() }
+            // A page that never came: the next open loads its own, the app's next return a live chat's.
+            if (request.isForMainFrame) scope.launch(Dispatchers.Main) {
+                if (held) Webfon.discardPrepared() else if (Webfon.returning === this@Widget) Webfon.dropReturning()
+            }
         }
     }
 

@@ -37,7 +37,9 @@ import kotlin.math.max
 @SuppressLint("ClickableViewAccessibility")   // Drag clicks the view itself
 internal class Launcher(val web: View, private val position: String, color: Int, count: Int, onTap: () -> Unit) {
     private val icon = Icon(Screens.context, color).also { it.count = count }
-    private val frame = FrameLayout(Screens.context)
+    private val frame = object : FrameLayout(Screens.context) {
+        override fun onInterceptTouchEvent(event: MotionEvent) = true   // the web view lies in its very middle: a tap there is no page's
+    }
     private val overlay = Overlay(frame) { area ->
         center = rest(area, position)
         val half = Screens.dp(Icon.SIDE / 2)
@@ -48,7 +50,7 @@ internal class Launcher(val web: View, private val position: String, color: Int,
     var center = PointF()
         private set
 
-    /** Messages that came since the widget was closed. */
+    /** The widget's unread messages, as its own badge. */
     var count: Int
         get() = icon.count
         set(value) {

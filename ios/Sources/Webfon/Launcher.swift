@@ -18,12 +18,12 @@ final class Launcher: NSObject {
     private static let side = CGRect(x: 0, y: 0, width: 52, height: 52)
     private var layout: Layout?
     /// Over the widget's own, not at rest.
-    private var docked = true
+    private var docked: Bool
     /// Where the visitor dragged it: it comes back there while the app runs.
     private static var dropped: CGPoint?
     private var grip = CGPoint.zero
 
-    /// Messages that came since the widget was closed.
+    /// The widget's unread messages, as its own badge.
     var count = 0 {
         didSet {
             badge.text = "\(count)"
@@ -40,9 +40,11 @@ final class Launcher: NSObject {
         set { window.isHidden = newValue }
     }
 
-    init(over host: UIWindow, position: String, color: UIColor, onTap: @escaping () -> Void) {
+    /// Not `docked`: no widget shrinks into it, it comes up at rest.
+    init(over host: UIWindow, position: String, color: UIColor, docked: Bool = true, onTap: @escaping () -> Void) {
         self.host = host
         self.position = position
+        self.docked = docked
         window = host.windowScene.map(LauncherWindow.init(windowScene:)) ?? LauncherWindow(frame: .zero)
         window.windowLevel = .normal + 1
         button = UIButton(frame: Self.side, primaryAction: UIAction { _ in onTap() })
@@ -52,12 +54,16 @@ final class Launcher: NSObject {
         let controller = UIViewController()
         window.rootViewController = controller
         window.frame.size = Self.side.size
-        window.center = spot
+        window.center = docked ? spot : rest
+        window.alpha = docked ? 1 : 0
         controller.view.addSubview(button)
-        window.isUserInteractionEnabled = false
+        window.isUserInteractionEnabled = !docked
         window.isHidden = false
-        turn(open: true)
-        UIView.animate(withDuration: 0.25) { self.turn(open: false) }
+        turn(open: docked)
+        UIView.animate(withDuration: 0.25) {
+            self.window.alpha = 1
+            self.turn(open: false)
+        }
         // The app's window turned or was resized: placed again, once iOS has turned this one too.
         let layout = Layout(frame: host.bounds)
         layout.onChange = { [weak self] in DispatchQueue.main.async { self.map { $0.window.center = $0.docked ? $0.spot : $0.rest } } }

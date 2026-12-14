@@ -20,6 +20,10 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
     /// The page's `state`: a call or a chat is live, and the agent's call ringing in it, with what is left of its 30 s. A page
     /// that slept with the app still tells one that is over.
     private(set) var live = false
+    /// A chat alone, also one the page only remembers; `ongoing`: the server says it goes on.
+    private(set) var chat = false
+    var ongoing: Bool { state["open"] as? Bool ?? false }
+    var unread: Int { state["unread"] as? Int ?? 0 }
     var ringing: [String: Any]? {
         let left = 30 + toldAt.timeIntervalSinceNow
         return left > 0 ? (state["ring"] as? [String: Any])?.merging(["ring_timeout": left]) { $1 } : nil
@@ -35,6 +39,8 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
     private var heldInit: Any?
     /// The agent's call the visitor answered on the ring card: the widget opens on its call screen, answering it.
     private var ring: [String: Any]?
+    /// The widget opens nothing: it brings a live chat back (Webfon.bringBack).
+    private var resume = false
     private lazy var bottom = webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
 
     init(url: URL) {
@@ -47,8 +53,6 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
         webView.isOpaque = false   // the page is see-through: the glass shows around the widget
         super.init(nibName: nil, bundle: nil)
         bridge.target = self
-        modalPresentationStyle = .overFullScreen
-        modalPresentationCapturesStatusBarAppearance = true
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.load(URLRequest(url: url))
@@ -134,8 +138,7 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
     /// The widget grows out of the middle of its launcher, or shrinks into it. By the layer above the web view's: a view's
     /// own transform would move the web view's safe area, and the page with it.
     private func zoom(open: Bool, _ done: @escaping () -> Void) {
-        let spot = Launcher.spot(in: view, position), x = spot.x - view.bounds.midX, y = spot.y - view.bounds.midY
-        let small = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x, y, 0), 0.01, 0.01, 1), -x, -y, 0)
+        let small = small(in: view)
         let zoom = CABasicAnimation(keyPath: "sublayerTransform")
         zoom.fromValue = open ? small : CATransform3DIdentity
         zoom.toValue = open ? CATransform3DIdentity : small
@@ -148,26 +151,34 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
         CATransaction.commit()
     }
 
+    private func small(in host: UIView) -> CATransform3D {
+        let spot = Launcher.spot(in: host, position), x = spot.x - host.bounds.midX, y = spot.y - host.bounds.midY
+        return CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(x, y, 0), 0.01, 0.01, 1), -x, -y, 0)
+    }
+
     private var position: String { state["position"] as? String ?? "" }
+    private var color: UIColor { UIColor(hex: state["color"] as? String ?? "") }
 
     /// The widget opened (its `open`): the first time, and after a reload.
     func show() {
         opened = true
         guard webView.alpha == 0 else { return }
         webView.alpha = 1
+        webView.becomeFirstResponder()   // the page reads a message as seen only with the focus
         zoom(open: true) { self.frost() }
     }
 
-    /// Through the presenter: our own dismiss would close only what the widget has open, a file picker.
     func close(_ done: @escaping () -> Void) {
-        guard let presenter = presentingViewController else {   // minimized
-            launcher?.dismiss()
+        launcher?.dismiss()
+        guard let window = view.window as? WidgetWindow else {   // minimized
             webView.removeFromSuperview()
             return done()
         }
-        launcher?.dismiss()
         clear()
-        zoom(open: false) { presenter.dismiss(animated: false, completion: done) }
+        zoom(open: false) {
+            window.leave()
+            done()
+        }
     }
 
     private func clear() {
@@ -179,31 +190,50 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
     }
 
     /// The visitor closed the widget during a live call or chat: it shrinks into its launcher, now the native one, and the
-    /// page runs on in the app's window, one point large. Not hidden: WebKit stops the camera of a web view that is
-    /// hidden, see-through, clipped or off the screen, and the microphone of one in no window.
+    /// page runs on.
     func minimize(over host: UIWindow, onTap: @escaping () -> Void) {
-        let launcher = Launcher(over: host, position: position, color: UIColor(hex: state["color"] as? String ?? ""), onTap: onTap)
+        let launcher = Launcher(over: host, position: position, color: color, onTap: onTap)
         self.launcher = launcher
         clear()
         zoom(open: false) { [self] in
             guard self.launcher === launcher, Webfon.minimized === self else { return }   // ended or opened again meanwhile
-            webView.translatesAutoresizingMaskIntoConstraints = true
-            webView.accessibilityElementsHidden = true
-            host.addSubview(webView)
-            webView.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
-            presentingViewController?.dismiss(animated: false)
+            let window = view.window as? WidgetWindow
+            shrink(into: host)
+            window?.leave()
             launcher.settle()
             Webfon.stateChanged()   // what changed meanwhile
         }
     }
 
+    /// The page runs on in the app's window, one point large. Not hidden: WebKit stops the camera of a web view that is
+    /// hidden, see-through, clipped or off the screen, and the microphone of one in no window.
+    private func shrink(into host: UIWindow) {
+        webView.translatesAutoresizingMaskIntoConstraints = true
+        webView.accessibilityElementsHidden = true
+        host.addSubview(webView)
+        webView.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    /// A page brought back (Webfon.bringBack) runs as a minimized one does, never shown yet.
+    func run(in host: UIWindow) {
+        loadViewIfNeeded()
+        webView.alpha = 1
+        shrink(into: host)
+    }
+
+    /// Its launcher, once its chat goes on: as if the visitor had closed the widget just now.
+    func goOn(over host: UIWindow, onTap: @escaping () -> Void) {
+        launcher = Launcher(over: host, position: position, color: color, docked: false, onTap: onTap)
+        stage.layer.sublayerTransform = small(in: host)
+    }
+
     /// Opens it again, from its launcher; `ring`: answering the call the visitor took on the ring card.
-    func restore(ring: [String: Any]?, from top: UIViewController) {
-        if presentingViewController == nil {   // else it is still shrinking, and never left
+    func restore(ring: [String: Any]?, over app: UIWindow) {
+        if view.window == nil {   // else it is still shrinking, and never left
             webView.accessibilityElementsHidden = false
             attach()
-            top.present(self, animated: false)
-            webView.becomeFirstResponder()   // the page reads a message as seen only with the focus
+            WidgetWindow.show(self, over: app)
+            webView.becomeFirstResponder()
         }
         post(["type": "open", "ring": ring ?? NSNull()])
         let icon = launcher
@@ -243,10 +273,16 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
         }
     }
 
+    /// The app's: one that stays upright does so under the widget too.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        (view.window as? WidgetWindow)?.app?.rootViewController?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
+    }
+
     /// The widget starts, on the call `ring` if one was answered: at once on a page that asked, else when it does.
-    func start(ring: [String: Any]?) {
+    func start(ring: [String: Any]?, resume: Bool = false) {
         held = false
         self.ring = ring
+        self.resume = resume
         if let id = heldInit { answerInit(id) }
         heldInit = nil
     }
@@ -255,7 +291,9 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
         var result: [String: Any] = ["app": "ios", "jwk": Identity.jwk, "webviewMediaUpload": Webfon.mediaUpload,
                                      "webviewScreenShare": Webfon.screenShare]
         result["ring"] = ring
+        result["resume"] = resume
         ring = nil   // once: a reload opens the home page
+        resume = false
         post(["id": id, "result": result])
     }
 
@@ -281,10 +319,11 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
         case "token":
             Task { post(["id": id, "result": await Webfon.memberToken() ?? NSNull()]) }
         case "state":
+            if Self.call(in: body) != Self.call(in: state) { toldAt = Date() }
             state = body
-            toldAt = Date()
             live = body["live"] as? Bool ?? false
-            if Webfon.minimized === self { Webfon.stateChanged() }
+            chat = body["chat"] as? Bool ?? false
+            Webfon.told(by: self)
         case "ready":
             late?.cancel()
             closeButton.isHidden = true
@@ -301,6 +340,9 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
             break
         }
     }
+
+    /// The call ringing in a `state`.
+    private static func call(in state: [String: Any]) -> String? { (state["ring"] as? [String: Any])?["call_id"] as? String }
 
     private static func isAssets(_ origin: WKSecurityOrigin) -> Bool {
         origin.protocol == "https" && origin.host == "assets.\(Webfon.domain)" && origin.port == 0
@@ -348,11 +390,41 @@ final class WidgetViewController: UIViewController, WKUIDelegate, WKNavigationDe
 
     /// The web content process was killed (memory pressure): a blank page otherwise.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if held { Webfon.discardPrepared() } else if Webfon.minimized === self { Webfon.closeWidget() } else { reload() }
+        if held { Webfon.discardPrepared() }
+        else if Webfon.returning === self { Webfon.dropReturning() }
+        else if Webfon.minimized === self { Webfon.closeWidget() }
+        else { reload() }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if held { Webfon.discardPrepared() }   // a page that never came: the next open loads its own
+        // A page that never came: the next open loads its own, the app's next return a live chat's.
+        if held { Webfon.discardPrepared() } else if Webfon.returning === self { Webfon.dropReturning() }
+    }
+}
+
+/// Over the app's window, not presented on a screen in it: the widget would go when that screen does, and the menu a visitor's
+/// tap on "Talk to us" closes would take the widget along. The app's window owns it: an iPad's window that is closed ends both.
+final class WidgetWindow: UIWindow {
+    private(set) weak var app: UIWindow?
+    private static var owned: UInt8 = 0
+
+    static func show(_ widget: WidgetViewController, over app: UIWindow) {
+        guard let scene = app.windowScene else { return }
+        let window = WidgetWindow(windowScene: scene)
+        window.app = app
+        window.overrideUserInterfaceStyle = app.overrideUserInterfaceStyle   // the app's theme, where it is not the phone's
+        window.accessibilityViewIsModal = true
+        window.rootViewController = widget
+        objc_setAssociatedObject(app, &owned, window, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        window.makeKeyAndVisible()
+    }
+
+    func leave() {
+        rootViewController?.dismiss(animated: false)   // what the widget has open: a file picker
+        if isKeyWindow { app?.makeKey() }
+        isHidden = true
+        rootViewController = nil
+        windowScene = nil   // the scene keeps a hidden window otherwise
     }
 }
 

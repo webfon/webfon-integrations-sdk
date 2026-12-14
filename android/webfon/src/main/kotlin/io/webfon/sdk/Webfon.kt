@@ -55,12 +55,17 @@ object Webfon {
                 stored = Vault.read("member-$id")
                 hostToken = null
                 socketCache = null
+                known = false
             }
             this@Webfon.getToken = getToken
+            val asked = ++turn
             val before = stored ?: hostToken
-            if (getToken == null) setHost(null)
-            else try {
-                setHost(getToken(withContext(Dispatchers.IO) { Identity.jkt }))
+            try {
+                val token = getToken?.invoke(withContext(Dispatchers.IO) { Identity.jkt })
+                if (asked == turn) {
+                    setHost(token)
+                    known = true
+                }
             } catch (e: Exception) {
                 Log.w("Webfon", "getToken failed: the member stays as they were", e)   // the app's backend or the network, no sign-out
             }
@@ -94,10 +99,11 @@ object Webfon {
     /** Signs the member out: the widget's sign-in and the custom login's token are dropped, the visitor stays. */
     fun logout() {
         scope.launch {
+            turn++
             setStored(null)
             setHost(null)
             reconnect()
-            widget?.post(JSONObject().put("type", "logout"))
+            (widget ?: returning)?.post(JSONObject().put("type", "logout"))
         }
     }
 
@@ -127,6 +133,12 @@ object Webfon {
     /** `getToken`'s token, in memory: asked again at every start and when due for renewal. */
     private var hostToken: String? = null
     private var renewAt: Long? = null
+
+    /** Counts each `start` and `logout`: what a `getToken` asked before the last one answers is the user's before. */
+    private var turn = 0
+
+    /** `getToken` answered since the app's start: before, its signed-in user would read as a visitor. */
+    private var known = false
     private var socketUri = ""
 
     /** A minted socket token and the member token it was minted for. */
@@ -141,6 +153,10 @@ object Webfon {
 
     /** The next widget's web view, its page loaded and waiting (prepare). */
     private var prepared: Widget? = null
+
+    /** The widget of a chat that was live when the app was closed, until the server says the chat goes on (bringBack). */
+    internal var returning: Widget? = null
+        private set
     private var ringCard: RingCard? = null
 
     /** The call the widget was opened for: it closes with that call. */
@@ -169,6 +185,7 @@ object Webfon {
     /** The app went to the background. */
     internal fun left() {
         disconnect()
+        dropReturning()
         stopRinging()   // a minimized widget's too, until the app is back
     }
 
@@ -180,6 +197,7 @@ object Webfon {
         if (config == null || !Screens.inFront) return
         socketUri = config.text("socket_uri") ?: ""
         if (config.optJSONObject("features")?.optBoolean("engage") == true && socketUri.isNotEmpty()) socket.open() else disconnect()
+        bringBack()
     }
 
     /** No socket: no ring and no page kept ready either. A minimized widget's ring is its page's, not this socket's. */
@@ -207,13 +225,16 @@ object Webfon {
         val getToken = getToken
         if (stored == null && at != null && System.currentTimeMillis() >= at && getToken != null) {
             renewAt = null
+            val asked = turn
             try {
                 val token = getToken(Identity.jkt)
-                setHost(token)
-                if (token == null) reconnect()   // signed out there: back to a visitor; a renewed token keeps the socket
+                if (asked == turn) {
+                    setHost(token)
+                    if (token == null) reconnect()   // signed out there: back to a visitor; a renewed token keeps the socket
+                }
             } catch (e: Exception) {
                 // As authStore.js renew(): a throw is no sign-out, the token stays and the next ping asks again.
-                if (renewAt == null) renewAt = at
+                if (asked == turn && renewAt == null) renewAt = at
             }
         }
         return stored ?: hostToken
@@ -367,7 +388,6 @@ object Webfon {
         if (name == "close") return if (widget?.live == true) minimize() else closeWidget()   // they tell the handler, whatever closed the widget
         if (name == "open") widget?.show()
         handler?.invoke(name, payload)
-        if (name == "message") minimized?.count()
         if (name == "call_ended" && callOpened != null && payload?.text("call_id") == callOpened) callOver()
     }
 
@@ -388,10 +408,46 @@ object Webfon {
         widget.minimize { present(null) }
     }
 
+    /** A widget's `state`: whether a chat is live is kept for the app's next start. */
+    internal fun told(by: Widget) {
+        store.edit().putBoolean("chat.$pid", by.chat).apply()
+        if (minimized === by) return stateChanged()
+        if (returning !== by) return
+        if (!by.chat) {   // it ended meanwhile
+            dropReturning()
+            prepare()
+        } else if (by.ongoing) {
+            returning = null
+            widget = by
+            minimized = by
+            by.goOn { present(null) }
+            stateChanged()
+        }
+    }
+
+    /**
+     * A chat was live when the app was closed: its page loads again and goes on behind the launcher, as a site's widget does in a new
+     * tab. Dropped in the background and when the visitor opens the widget meanwhile, whose own page resumes the chat. On an idle main
+     * thread, as prepare().
+     */
+    private fun bringBack() = Looper.myQueue().addIdleHandler {
+        if (known && Screens.inFront && widget == null && returning == null && store.getBoolean("chat.$pid", false)) {
+            returning = (prepared ?: create())?.also { it.start(null, resume = true) }
+            prepared = null
+        }
+        false
+    }
+
+    internal fun dropReturning() {
+        returning?.destroy()
+        returning = null
+    }
+
     /** The minimized widget's call and chat: an agent's call rings on the native card, and once nothing is live it closes. */
     internal fun stateChanged() {
         val minimized = minimized ?: return
         val launcher = minimized.launcher ?: return   // still shrinking: told again after
+        launcher.count = minimized.unread
         val call = minimized.ringing
         val id = call?.text("call_id")
         if (id != null) ring(id, call) else stopRinging()
@@ -405,7 +461,7 @@ object Webfon {
      * main thread is idle: a process's first web view takes it a while.
      */
     private fun prepare() = Looper.myQueue().addIdleHandler {
-        if (socket.connected && widget == null && prepared == null) prepared = create()
+        if (socket.connected && widget == null && returning == null && prepared == null) prepared = create()
         false
     }
 
@@ -450,6 +506,7 @@ object Webfon {
             minimized = null
             return it.restore(ring)
         }
+        dropReturning()
         val next = prepared ?: create() ?: return
         prepared = null
         widget = next
@@ -460,6 +517,7 @@ object Webfon {
     internal fun closeWidget() {
         if (widget?.opened == true) handler?.invoke("close", null)
         if (minimized != null) stopRinging()
+        dropReturning()
         val closed = widget
         minimized = null
         widget = null
