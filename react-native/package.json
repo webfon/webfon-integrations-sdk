@@ -1,0 +1,66 @@
+{
+  "name": "@webfon/react-native",
+  "version": "0.0.0",
+  "description": "Webfon's live chat and calls in your React Native app: iOS and Android, Expo or not.",
+  "keywords": [
+    "react-native",
+    "expo",
+    "ios",
+    "android",
+    "webfon",
+    "live-chat",
+    "voice-call",
+    "video-call",
+    "customer-support"
+  ],
+  "homepage": "https://docs.webfon.io/integrations/react-native",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webfon/webfon-mobile-sdk.git",
+    "directory": "react-native"
+  },
+  "author": "Webfon",
+  "license": "MIT",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "src",
+    "lib",
+    "ios",
+    "android",
+    "!android/build",
+    "app.plugin.js",
+    "WebfonReactNative.podspec"
+  ],
+  "scripts": {
+    "prepare": "rm -rf lib ios/sdk android/sdk && cp -R ../ios/Sources/Webfon ios/sdk && cp -R ../android/webfon/src/main android/sdk && cp ../LICENSE . && tsc"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "react": "19.3.0",
+    "react-native": "0.89.0",
+    "typescript": "~6.0.3"
+  },
+  "codegenConfig": {
+    "name": "WebfonSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "io.webfon.sdk"
+    },
+    "ios": {
+      "modulesProvider": {
+        "Webfon": "RCTWebfon"
+      }
+    }
+  },
+  "swiftpmConfig": {
+    "name": "WebfonReactNative"
+  }
+}

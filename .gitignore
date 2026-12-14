@@ -2,3 +2,14 @@
 .build/
 .swiftpm/
 xcuserdata/
+node_modules/
+.expo/
+*.tgz
+# React Native's package: both SDKs' sources and the compiled JavaScript, made by its `prepare`
+/react-native/LICENSE
+/react-native/lib/
+/react-native/ios/sdk/
+/react-native/android/sdk/
+# Its sample app's, made by `expo prebuild`
+/react-native/example/android/
+/react-native/example/ios/

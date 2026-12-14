@@ -1,7 +1,7 @@
 # Webfon mobile SDKs
 
 Webfon's live chat and calls in your app: the widget opens in a web view over your screens, and an agent can call
-a visitor who is using the app. iOS and Android; React Native follows.
+a visitor who is using the app. [iOS](#ios), [Android](#android) and [React Native](react-native/README.md).
 
 Issues and pull requests are closed here. How the SDKs are built, tested and released: [AGENTS.md](AGENTS.md).
 
@@ -36,7 +36,8 @@ Your screen stays active behind the widget, and nothing tells it that it is cove
 it on `open` and resume it on `close`.
 
 Closed during a call or a chat, the widget goes on behind its launcher, which stays over your app until both end and
-opens it again: `close` and `open` come then too.
+opens it again: `close` and `open` come then too. A chat still open when your app is started again comes back there by
+itself, with the messages that came meanwhile counted on it.
 
 ### Signed-in users
 

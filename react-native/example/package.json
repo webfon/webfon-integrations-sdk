@@ -1,0 +1,21 @@
+{
+  "name": "webfon-example",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.tsx",
+  "scripts": {
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "start": "expo start"
+  },
+  "dependencies": {
+    "@webfon/react-native": "file:..",
+    "expo": "~58.1.3",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

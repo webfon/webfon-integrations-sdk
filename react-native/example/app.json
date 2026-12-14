@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Webfon example",
+    "slug": "webfon-example",
+    "version": "1.0.0",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "io.webfon.example.rn",
+      "infoPlist": {
+        "UIBackgroundModes": ["audio", "screen-capture"]
+      }
+    },
+    "android": {
+      "package": "io.webfon.example.rn",
+      "permissions": ["android.permission.FOREGROUND_SERVICE_MICROPHONE"]
+    },
+    "plugins": [["@webfon/react-native", { "providerId": "01a20ee5-c614-78a7-806b-5840c594081a" }]]
+  }
+}

@@ -1,0 +1,32 @@
+// The SDK's Kotlin (sdk/, a copy of ../../android/webfon/src/main) and the module beside it, built in the app with the app's own
+// tools. The dependencies are those of ../../android/webfon/build.gradle.kts: a change there is one here.
+apply plugin: "com.android.library"
+if (extensions.findByName("kotlin") == null) apply plugin: "kotlin-android"   // the Android plugin's own, from 9 on
+apply plugin: "com.facebook.react"
+
+def app = { name, otherwise -> rootProject.ext.has(name) ? rootProject.ext.get(name) : otherwise }
+def providerId = providers.gradleProperty("webfonProviderId").orNull
+if (!providerId) throw new GradleException("@webfon/react-native: add webfonProviderId=<your provider ID> to android/gradle.properties, or with Expo the plugin to app.json")
+
+android {
+    namespace = "io.webfon.sdk"
+    compileSdkVersion app("compileSdkVersion", 36)
+
+    defaultConfig {
+        minSdkVersion app("minSdkVersion", 24)
+        manifestPlaceholders = [webfonScheme: "webfon-$providerId"]
+    }
+    sourceSets.main {
+        manifest.srcFile "sdk/AndroidManifest.xml"
+        res.srcDirs = ["sdk/res"]
+        kotlin.srcDir "sdk/kotlin"
+    }
+}
+
+dependencies {
+    implementation "com.facebook.react:react-android"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    implementation "androidx.webkit:webkit:1.14.0"
+    implementation "androidx.core:core:1.13.1"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
+}

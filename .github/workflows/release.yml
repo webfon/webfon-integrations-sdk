@@ -1,6 +1,7 @@
-# Releases both SDKs under one version: Actions › Release › Run workflow, on main, with the new version. Both are tested first.
-# Then one push adds the Android library to the `maven` branch and tags the commit, the tag Swift Package Manager reads, and
-# GitHub Pages serves the branch, the Maven repository apps name. The `maven` branch only grows: apps name the versions in it.
+# Releases the three SDKs under one version: Actions › Release › Run workflow, on main, with the new version. All are tested first,
+# React Native's in the apps it is installed in. Then one push adds the Android library to the `maven` branch and tags the commit, the
+# tag Swift Package Manager reads; npm gets the React Native package, and GitHub Pages serves the branch, the Maven repository apps
+# name. The `maven` branch only grows: apps name the versions in it.
 name: Release
 
 on:
@@ -36,8 +37,30 @@ jobs:
           iphone=$(xcrun simctl list devices available | grep -m1 iPhone | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
           xcodebuild test -scheme Webfon -destination "id=$iphone"
 
-  release:
+  react-native-ios:
     needs: ios
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: With Expo, CocoaPods
+        working-directory: react-native/example
+        run: |
+          npm ci --prefix ..
+          npm ci
+          npx tsc --noEmit
+          npx expo prebuild --platform ios
+          xcodebuild -workspace ios/Webfonexample.xcworkspace -scheme Webfonexample -configuration Release -sdk iphonesimulator build
+      - name: Without Expo, Swift Package Manager
+        run: |
+          npm pack ./react-native
+          npx --yes @react-native-community/cli@21 init Bare --version 0.89.0 --pm npm --skip-git-init
+          cd Bare
+          npm install ../webfon-react-native-0.0.0.tgz
+          npx react-native spm update
+          xcodebuild -project ios/Bare.xcodeproj -scheme Bare -configuration Release -sdk iphonesimulator build
+
+  release:
+    needs: react-native-ios
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,6 +72,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: React Native's Android
+        working-directory: react-native/example
+        run: |
+          npm ci --prefix ..
+          npm ci
+          npx expo prebuild --platform android
+          android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
       - name: Android
         working-directory: android
         run: |
@@ -61,7 +91,21 @@ jobs:
           git -C maven add -A
           git -C maven commit -qm "Webfon $VERSION"
           git tag "$VERSION"
-          git push --atomic origin maven "refs/tags/$VERSION"   # both SDKs or neither
+          git push --atomic origin maven "refs/tags/$VERSION"   # both or neither; npm follows
+
+  npm:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # npm's trusted publishing: no token, npm takes this workflow's word (AGENTS.md, Release)
+    steps:
+      - uses: actions/checkout@v7
+      - working-directory: react-native
+        run: |
+          npm ci
+          npm version "$VERSION" --no-git-tag-version
+          npm publish
 
   pages:
     needs: release
